@@ -7,14 +7,14 @@ const ROLE_PREFIX = /^(info|contact|hello|sales|support|admin|office|team|hi|enq
 const IGNORE_EMAIL = /(example\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|schema\.org|\.png$|\.jpg$|\.svg$|\.webp$)/i;
 const DECISION_TITLES = /(Founder|Co-Founder|Owner|President|Chief Executive Officer|CEO|COO|Managing Partner|Managing Director|Principal|Executive Director|Program Director|Grants Manager|VP of Operations|Director of Operations)/i;
 
-async function fetchHtml(url: string, timeoutMs = 3500): Promise<string | null> {
+async function fetchHtml(url: string, timeoutMs = 2600): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        "User-Agent": "LeadGenHubBot/2.0 (+internal-b2b-research)",
+        "User-Agent": "Mozilla/5.0 (compatible; LeadGenHub/3.0)",
         Accept: "text/html,application/xhtml+xml",
       },
       redirect: "follow",
@@ -45,16 +45,11 @@ function extractEmails(html: string): string[] {
   return Array.from(found);
 }
 
-/**
- * Extracts verified decision-maker Name & Title from structured JSON-LD (schema.org)
- * or explicit leadership blocks without guessing.
- */
 function extractDecisionMaker(html: string): { fullName?: string; jobPosition?: string } {
   const $ = cheerio.load(html);
-
-  // 1. High-confidence JSON-LD schema.org Person / Founder metadata
   let foundName = "";
   let foundTitle = "";
+
   $('script[type="application/ld+json"]').each((_, el) => {
     if (foundName) return;
     try {
@@ -81,7 +76,7 @@ function extractDecisionMaker(html: string): { fullName?: string; jobPosition?: 
         }
       }
     } catch {
-      // ignore malformed JSON-LD
+      // ignore
     }
   });
 
@@ -89,81 +84,71 @@ function extractDecisionMaker(html: string): { fullName?: string; jobPosition?: 
     return { fullName: foundName, jobPosition: foundTitle || undefined };
   }
 
-  // 2. Clean text pattern check ("Jane Doe, Founder" or "Jane Doe - Principal")
   $("script, style, noscript, nav, footer").remove();
   const text = $("body").text().replace(/\s+/g, " ");
   const match = text.match(
     new RegExp(`\\b([A-Z][a-z]{1,18}\\s+[A-Z][a-z]{1,20})\\s*[,\\-–|]\\s*(${DECISION_TITLES.source})`, "i")
   );
-  if (match) {
-    return { fullName: match[1].trim(), jobPosition: match[2].trim() };
-  }
-
+  if (match) return { fullName: match[1].trim(), jobPosition: match[2].trim() };
   return {};
 }
 
 function extractSnippet(html: string): string {
   const $ = cheerio.load(html);
   $("script, style, noscript, svg, nav, footer").remove();
-  return $("body").text().replace(/\s+/g, " ").trim().slice(0, 400);
+  return $("body").text().replace(/\s+/g, " ").trim().slice(0, 350);
 }
 
-/**
- * $0 Vercel-native enricher: visits homepage + /contact + /about to pull public emails,
- * leadership names/titles (when explicitly listed), and website copy for Gemini.
- */
 export const siteIntelEnricher: EnricherPlugin = {
   id: "site-intel",
   label: "Built-In: Website Email + Leadership Scraper ($0)",
   description:
-    "Scans homepage, /contact, and /about pages on Vercel to extract public emails, decision-maker names/titles, and site context.",
+    "Scans homepage & /contact pages with strict time-budget protection so Vercel never times out.",
   costNote: "$0 (runs inside Vercel serverless)",
   defaultSelected: true,
   enabled: () => true,
 
-  async enrich(leads: LeadRecord[]): Promise<LeadRecord[]> {
-    const CONCURRENCY = 8;
+  async enrich(leads: LeadRecord[], deadlineMs: number): Promise<LeadRecord[]> {
+    const CONCURRENCY = 12;
     const out: LeadRecord[] = [];
 
     for (let i = 0; i < leads.length; i += CONCURRENCY) {
+      if (Date.now() >= deadlineMs) {
+        out.push(...leads.slice(i));
+        break;
+      }
+
       const batch = leads.slice(i, i + CONCURRENCY);
       const processed = await Promise.all(
         batch.map(async (lead) => {
-          if (!lead.website) return lead;
+          if (!lead.website || Date.now() >= deadlineMs) return lead;
           let base = lead.website.trim();
           if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
 
-          const homeHtml = await fetchHtml(base);
+          const homeHtml = await fetchHtml(base, 2400);
           if (!homeHtml) return lead;
 
           const snippet = extractSnippet(homeHtml);
           let emails = extractEmails(homeHtml);
           let person = extractDecisionMaker(homeHtml);
 
-          // Check /contact or /about only if still missing email or decision-maker
-          if (emails.length === 0 || !person.fullName) {
-            const subPaths = emails.length === 0 ? ["/contact", "/about"] : ["/about", "/team"];
-            for (const p of subPaths) {
-              try {
-                const subUrl = new URL(p, base).toString();
-                const subHtml = await fetchHtml(subUrl, 3000);
-                if (!subHtml) continue;
+          if ((emails.length === 0 || !person.fullName) && Date.now() + 2500 < deadlineMs) {
+            try {
+              const contactUrl = new URL(emails.length === 0 ? "/contact" : "/about", base).toString();
+              const subHtml = await fetchHtml(contactUrl, 2000);
+              if (subHtml) {
                 if (emails.length === 0) emails = extractEmails(subHtml);
                 if (!person.fullName) person = extractDecisionMaker(subHtml);
-                if (emails.length > 0 && person.fullName) break;
-              } catch {
-                // skip invalid URL
               }
+            } catch {
+              // ignore
             }
           }
 
           const personalEmail = emails.find((e) => !ROLE_PREFIX.test(e));
           const chosenEmail = personalEmail || emails[0] || "";
 
-          const updated: LeadRecord = {
-            ...lead,
-            websiteSnippet: lead.websiteSnippet || snippet,
-          };
+          const updated: LeadRecord = { ...lead, websiteSnippet: lead.websiteSnippet || snippet };
 
           if (chosenEmail && (lead.email === UNVERIFIED_TAG || !lead.email)) {
             updated.email = chosenEmail;
@@ -172,17 +157,14 @@ export const siteIntelEnricher: EnricherPlugin = {
               email: ROLE_PREFIX.test(chosenEmail) ? "role-only" : "unverified",
             };
           }
-
           if (person.fullName && lead.fullName === UNVERIFIED_TAG) {
             updated.fullName = person.fullName;
             updated.verification = { ...updated.verification, fullName: "verified" };
           }
-
           if (person.jobPosition && lead.jobPosition === UNVERIFIED_TAG) {
             updated.jobPosition = person.jobPosition;
             updated.verification = { ...updated.verification, jobPosition: "verified" };
           }
-
           return updated;
         })
       );

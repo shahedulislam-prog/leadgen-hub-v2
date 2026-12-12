@@ -12,13 +12,9 @@ import { anymailFinderEnricher } from "./adapters/enrichers/anymail-finder";
 import { neverBounceEnricher } from "./adapters/enrichers/neverbounce";
 import { blitzApiEnricher } from "./adapters/enrichers/blitz-api";
 
-import { googleSheetsApiDestination } from "./adapters/destinations/google-sheets-api";
 import { appsScriptDestination } from "./adapters/destinations/apps-script-webhook";
+import { googleSheetsApiDestination } from "./adapters/destinations/google-sheets-api";
 
-/**
- * PLUG-AND-PLAY REGISTRY
- * Add or remove any open-source repo, Apify actor, or API here anytime.
- */
 export const SCRAPERS: ScraperPlugin[] = [
   apifyGoogleMapsScraper,
   propublicaNonprofitScraper,

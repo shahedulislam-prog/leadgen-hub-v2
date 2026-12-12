@@ -6,8 +6,8 @@ export const apifyCustomActorScraper: ScraperPlugin = {
   id: "apify-custom",
   label: "Apify: Any Custom Actor (LinkedIn / X / IG / People)",
   description:
-    "Plug in any Apify Store actor ID (e.g. LinkedIn decision-makers, X/Instagram outreach, or niche directories) using your Token Pool.",
-  mode: "async-webhook",
+    "Run any Apify Store actor ID (LinkedIn, X, Instagram, or niche directories) using your Token Pool without webhooks.",
+  mode: "async-poll",
   costNote: "Uses Apify Token Pool balance with automatic failover",
   supportsCustomActor: true,
   recommendedFor: ["enterprise", "real-estate", "nonprofit"],
@@ -28,30 +28,8 @@ export const apifyCustomActorScraper: ScraperPlugin = {
 
     let lastError = "All Apify tokens failed";
     for (const { token, index } of candidates) {
-      const webhookUrl = `${input.webhookBaseUrl}?t=${index}&gemini=${input.includeGeminiFormulas ? "1" : "0"}`;
-      const webhooksPayload = [
-        {
-          eventTypes: ["ACTOR.RUN.SUCCEEDED"],
-          requestUrl: webhookUrl,
-          headersTemplate: JSON.stringify({
-            "x-webhook-secret": input.webhookSecret,
-            "Content-Type": "application/json",
-          }),
-          payloadTemplate: JSON.stringify({
-            scraperId: "apify-custom",
-            targetTab: input.targetTab,
-            enricherIds: input.enricherIds,
-            outputMode: input.outputMode,
-            maxResults: input.maxResults,
-            datasetId: "{{resource.defaultDatasetId}}",
-            runId: "{{resource.id}}",
-          }),
-        },
-      ];
-      const webhooksBase64 = Buffer.from(JSON.stringify(webhooksPayload)).toString("base64");
-
       const res = await fetch(
-        `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&webhooks=${encodeURIComponent(webhooksBase64)}`,
+        `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -63,16 +41,15 @@ export const apifyCustomActorScraper: ScraperPlugin = {
         const json = await res.json();
         return {
           jobId: json.data.id,
+          datasetId: json.data.defaultDatasetId,
           provider: `apify:${actorId} (slot #${index + 1})`,
-          mode: "async-webhook",
+          mode: "async-poll",
           tokenIndex: index,
         };
       }
 
       lastError = `Apify slot #${index + 1} failed (${res.status}): ${await res.text()}`;
-      if (res.status !== 402 && res.status !== 403 && res.status !== 401) {
-        break;
-      }
+      if (res.status !== 402 && res.status !== 403 && res.status !== 401) break;
     }
 
     throw new Error(lastError);

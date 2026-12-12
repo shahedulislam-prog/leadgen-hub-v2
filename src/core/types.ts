@@ -5,7 +5,6 @@ export type OutputMode = "clean-6-col" | "extended-gemini";
 export type VerticalKey = "enterprise" | "real-estate" | "nonprofit";
 
 export interface LeadRecord {
-  // 6 Clean Output Columns
   companyName: string;
   fullName: string;
   jobPosition: string;
@@ -13,7 +12,6 @@ export interface LeadRecord {
   phone: string;
   websiteOrSubType: string;
 
-  // Verification metadata (never guess; flag honestly)
   verification: {
     fullName: VerificationState;
     jobPosition: VerificationState;
@@ -21,7 +19,6 @@ export interface LeadRecord {
     phone: VerificationState;
   };
 
-  // Extra context for deduplication, filtering, and optional Gemini Sheets columns
   website?: string;
   category?: string;
   address?: string;
@@ -34,20 +31,15 @@ export interface ScrapeJobInput {
   query: string;
   location: string;
   maxResults: number;
-  targetTab: string;
-  enricherIds: string[];
-  outputMode: OutputMode;
-  includeGeminiFormulas: boolean;
   customActorId?: string;
-  webhookBaseUrl: string;
-  webhookSecret: string;
 }
 
 export interface ScrapeJobStartResult {
   jobId: string;
   provider: string;
-  mode: "async-webhook" | "sync";
+  mode: "async-poll" | "sync";
   tokenIndex?: number;
+  datasetId?: string;
   immediateLeads?: LeadRecord[];
 }
 
@@ -55,7 +47,7 @@ export interface ScraperPlugin {
   id: string;
   label: string;
   description: string;
-  mode: "async-webhook" | "sync";
+  mode: "async-poll" | "sync";
   costNote: string;
   supportsCustomActor?: boolean;
   recommendedFor?: VerticalKey[];
@@ -71,7 +63,7 @@ export interface EnricherPlugin {
   costNote: string;
   defaultSelected?: boolean;
   enabled: () => boolean;
-  enrich: (leads: LeadRecord[]) => Promise<LeadRecord[]>;
+  enrich: (leads: LeadRecord[], deadlineMs: number) => Promise<LeadRecord[]>;
 }
 
 export interface DestinationWriteResult {
@@ -86,6 +78,7 @@ export interface DestinationPlugin {
   id: string;
   label: string;
   enabled: () => boolean;
+  ping: () => Promise<{ ok: boolean; detail: string }>;
   writeLeads: (params: {
     tabName: string;
     leads: LeadRecord[];
@@ -101,5 +94,6 @@ export interface TeamMemberProfile {
   sheetTab: string;
   dailyQuota: number;
   description: string;
+  defaultScraperId: string;
   quickSearchChips: string[];
 }

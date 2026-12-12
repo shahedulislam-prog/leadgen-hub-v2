@@ -5,15 +5,14 @@ export const neverBounceEnricher: EnricherPlugin = {
   id: "neverbounce",
   label: "NeverBounce Verification (Optional API)",
   description: "Deep SMTP email verification via NeverBounce.",
-  costNote: "Paid API (auto-hidden when NEVERBOUNCE_API_KEY is blank)",
+  costNote: "Paid API (auto-hidden when blank)",
   enabled: () => Boolean(process.env.NEVERBOUNCE_API_KEY),
 
-  async enrich(leads: LeadRecord[]): Promise<LeadRecord[]> {
+  async enrich(leads: LeadRecord[], deadlineMs: number): Promise<LeadRecord[]> {
     const apiKey = process.env.NEVERBOUNCE_API_KEY!;
     const out: LeadRecord[] = [];
-
     for (const lead of leads) {
-      if (!lead.email || lead.email === UNVERIFIED_TAG) {
+      if (Date.now() >= deadlineMs || !lead.email || lead.email === UNVERIFIED_TAG) {
         out.push(lead);
         continue;
       }
@@ -24,21 +23,15 @@ export const neverBounceEnricher: EnricherPlugin = {
         if (res.ok) {
           const data = await res.json();
           const r = String(data.result || "unknown");
-          if (r === "valid") {
-            out.push({ ...lead, verification: { ...lead.verification, email: "verified" } });
-            continue;
-          }
-          if (r === "catchall") {
-            out.push({ ...lead, verification: { ...lead.verification, email: "catch-all" } });
-            continue;
-          }
+          if (r === "valid") { out.push({ ...lead, verification: { ...lead.verification, email: "verified" } }); continue; }
+          if (r === "catchall") { out.push({ ...lead, verification: { ...lead.verification, email: "catch-all" } }); continue; }
           if (r === "invalid" || r === "disposable") {
             out.push({ ...lead, email: UNVERIFIED_TAG, verification: { ...lead.verification, email: "unverified" } });
             continue;
           }
         }
       } catch {
-        // continue
+        // skip
       }
       out.push(lead);
     }

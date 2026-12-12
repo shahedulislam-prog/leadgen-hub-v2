@@ -1,10 +1,6 @@
 import { LeadRecord, ScraperPlugin } from "@/core/types";
 import { UNVERIFIED_TAG } from "@/core/pipeline";
 
-/**
- * Optional plug-in adapter for self-hosted gosom/google-maps-scraper.
- * Auto-hidden on Vercel until GOSOM_API_URL is set.
- */
 export const gosomRemoteScraper: ScraperPlugin = {
   id: "gosom-remote",
   label: "Open-Source: gosom/google-maps-scraper (External Endpoint)",
@@ -22,12 +18,12 @@ export const gosomRemoteScraper: ScraperPlugin = {
       method: "POST",
       headers,
       body: JSON.stringify({
-        name: `${input.targetTab}-${Date.now()}`,
+        name: `job-${Date.now()}`,
         keywords: [`${input.query} in ${input.location}`.trim()],
         lang: "en",
         depth: Math.max(1, Math.min(8, Math.ceil(input.maxResults / 20))),
         email: true,
-        max_time: 50,
+        max_time: 45,
       }),
     });
 

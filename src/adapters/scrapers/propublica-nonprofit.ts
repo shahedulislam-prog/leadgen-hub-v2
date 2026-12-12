@@ -32,16 +32,14 @@ async function queryProPublica(query: string, stateCode: string, page: number): 
 
   const res = await fetch(url, {
     headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; LeadGenHub/2.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; LeadGenHub/3.0)",
       Accept: "application/json",
     },
     cache: "no-store",
   });
 
   if (res.status === 404) return [];
-  if (!res.ok) {
-    throw new Error(`ProPublica API returned HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`ProPublica API returned HTTP ${res.status}`);
 
   const data = await res.json();
   return Array.isArray(data.organizations) ? (data.organizations as Record<string, unknown>[]) : [];
@@ -68,14 +66,23 @@ export const propublicaNonprofitScraper: ScraperPlugin = {
       if (orgs.length < 25 || collected.length >= input.maxResults) break;
     }
 
-    // Fallback: if state-filtered query returned 0, retry nationwide so user gets results
+    // Fallback 1: retry nationwide if state filter returned 0
     if (collected.length === 0 && stateCode) {
       collected = await queryProPublica(input.query, "", 0);
     }
 
+    // Fallback 2: if multi-word phrase was too narrow, retry with first 2 words
+    if (collected.length === 0 && input.query.trim().split(/\s+/).length > 2) {
+      const shorter = input.query.trim().split(/\s+/).slice(0, 2).join(" ");
+      collected = await queryProPublica(shorter, stateCode, 0);
+      if (collected.length === 0 && stateCode) {
+        collected = await queryProPublica(shorter, "", 0);
+      }
+    }
+
     if (collected.length === 0) {
       throw new Error(
-        `ProPublica found 0 IRS 501(c)(3) orgs matching "${input.query}". Try a broader term like "Community Foundation" or "Workforce".`
+        `ProPublica found 0 IRS 501(c)(3) orgs for "${input.query}". Try broader terms like "Community Foundation", "Workforce", or "Education Foundation".`
       );
     }
 

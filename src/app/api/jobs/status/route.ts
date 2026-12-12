@@ -19,12 +19,14 @@ export async function GET(req: NextRequest) {
     `https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}?token=${encodeURIComponent(token)}`,
     { cache: "no-store" }
   );
-  if (!res.ok) return NextResponse.json({ error: "Failed to check status" }, { status: res.status });
+  if (!res.ok) return NextResponse.json({ error: "Failed to check Apify status" }, { status: res.status });
 
   const data = await res.json();
   return NextResponse.json({
     runId,
     status: data?.data?.status || "UNKNOWN",
+    datasetId: data?.data?.defaultDatasetId || "",
     usageTotalUsd: data?.data?.usageTotalUsd ?? null,
+    statusMessage: data?.data?.statusMessage || "",
   });
 }

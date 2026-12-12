@@ -51,7 +51,6 @@ export function deduplicateBatch(leads: LeadRecord[]): LeadRecord[] {
     seen.add(key);
     out.push(lead);
   }
-
   return out;
 }
 
@@ -59,18 +58,23 @@ export async function runEnrichmentPipeline(params: {
   rawLeads: LeadRecord[];
   enrichers: EnricherPlugin[];
   maxResults: number;
+  timeBudgetMs?: number;
 }): Promise<LeadRecord[]> {
   let current = deduplicateBatch(params.rawLeads);
+  const deadlineMs = Date.now() + (params.timeBudgetMs ?? 22_000);
 
   for (const enricher of params.enrichers) {
+    if (Date.now() >= deadlineMs) {
+      console.warn(`[Pipeline] Time budget reached before "${enricher.id}", preserving partial enrichment.`);
+      break;
+    }
     try {
-      current = await enricher.enrich(current);
+      current = await enricher.enrich(current, deadlineMs);
     } catch (err) {
-      console.error(`[Pipeline] Enricher "${enricher.id}" error (non-fatal):`, err);
+      console.error(`[Pipeline] Enricher "${enricher.id}" failed (non-fatal):`, err);
     }
   }
 
-  // Best, most complete leads float to the top; nothing valid is dropped
   current.sort((a, b) => leadQualityScore(b) - leadQualityScore(a));
   return current.slice(0, params.maxResults);
 }

@@ -8,9 +8,7 @@ export interface TokenStatus {
 }
 
 export function getApifyTokens(): string[] {
-  const multi = process.env.APIFY_API_TOKENS || "";
-  const single = process.env.APIFY_API_TOKEN || "";
-  const raw = multi || single;
+  const raw = process.env.APIFY_API_TOKENS || process.env.APIFY_API_TOKEN || "";
   return raw
     .split(",")
     .map((t) => t.trim())
@@ -27,9 +25,6 @@ function maskToken(token: string): string {
   return `${token.slice(0, 6)}...${token.slice(-4)}`;
 }
 
-/**
- * Checks live remaining USD balance on each configured Apify token.
- */
 export async function inspectTokenPool(): Promise<TokenStatus[]> {
   const tokens = getApifyTokens();
   return Promise.all(
@@ -40,14 +35,7 @@ export async function inspectTokenPool(): Promise<TokenStatus[]> {
           { cache: "no-store" }
         );
         if (!res.ok) {
-          return {
-            index,
-            masked: maskToken(token),
-            limitUsd: null,
-            usedUsd: null,
-            remainingUsd: null,
-            healthy: false,
-          };
+          return { index, masked: maskToken(token), limitUsd: null, usedUsd: null, remainingUsd: null, healthy: false };
         }
         const json = await res.json();
         const limitUsd = Number(json?.data?.limits?.maxMonthlyUsageUsd ?? 5);
@@ -62,33 +50,20 @@ export async function inspectTokenPool(): Promise<TokenStatus[]> {
           healthy: remainingUsd >= 0.04,
         };
       } catch {
-        return {
-          index,
-          masked: maskToken(token),
-          limitUsd: null,
-          usedUsd: null,
-          remainingUsd: null,
-          healthy: false,
-        };
+        return { index, masked: maskToken(token), limitUsd: null, usedUsd: null, remainingUsd: null, healthy: false };
       }
     })
   );
 }
 
-/**
- * Returns ordered candidate tokens (highest remaining balance first) so callers
- * can automatically fail over if a token returns HTTP 402/403.
- */
 export async function getOrderedTokenCandidates(
   minRequiredUsd = 0.04
 ): Promise<Array<{ token: string; index: number }>> {
   const tokens = getApifyTokens();
   if (tokens.length === 0) {
-    throw new Error("No Apify API token configured. Set APIFY_API_TOKENS in Vercel Environment Variables.");
+    throw new Error("No Apify token configured. Add APIFY_API_TOKENS in Vercel Settings -> Environment Variables.");
   }
-  if (tokens.length === 1) {
-    return [{ token: tokens[0], index: 0 }];
-  }
+  if (tokens.length === 1) return [{ token: tokens[0], index: 0 }];
 
   const statuses = await inspectTokenPool();
   const sorted = [...statuses].sort((a, b) => (b.remainingUsd ?? -1) - (a.remainingUsd ?? -1));

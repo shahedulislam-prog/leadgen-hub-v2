@@ -8,23 +8,23 @@ export const apifyGoogleMapsScraper: ScraperPlugin = {
   id: "apify-gmaps",
   label: "Apify: Google Maps Scraper (Free-Tier Safe)",
   description:
-    "Searches Google Maps for any business type & location with all paid add-ons disabled ($0.004/place). Takes all available company, phone & website fields.",
-  mode: "async-webhook",
+    "Uses official compass/crawler-google-places schema (searchStringsArray + locationQuery) with paid add-ons disabled ($0.004/place).",
+  mode: "async-poll",
   costNote: "$0 on Apify Free $5 credit (~1,250 places/account) with auto token failover",
   recommendedFor: ["enterprise", "real-estate", "nonprofit"],
   enabled: () => getApifyTokens().length > 0,
 
   async startJob(input) {
-    // Over-scrape slightly (1.2x) to absorb cross-rep duplicates without wasting credits
     const safeCrawlCap = Math.min(Math.ceil(input.maxResults * 1.2), 120);
     const estCost = safeCrawlCap * 0.004;
     const candidates = await getOrderedTokenCandidates(estCost);
-    const searchPhrase = input.location ? `${input.query} in ${input.location}` : input.query;
 
-    const actorInput = {
-      searchStringsArray: [searchPhrase],
+    // Official compass/crawler-google-places schema: separate searchStringsArray & locationQuery
+    const actorInput: Record<string, unknown> = {
+      searchStringsArray: [input.query],
       maxCrawledPlacesPerSearch: safeCrawlCap,
       language: "en",
+      skipClosedPlaces: true,
       maxReviews: 0,
       maxImages: 0,
       scrapePlaceDetailPage: false,
@@ -33,32 +33,14 @@ export const apifyGoogleMapsScraper: ScraperPlugin = {
       includeWebResults: false,
     };
 
+    if (input.location) {
+      actorInput.locationQuery = input.location;
+    }
+
     let lastError = "All Apify tokens failed";
     for (const { token, index } of candidates) {
-      const webhookUrl = `${input.webhookBaseUrl}?t=${index}&gemini=${input.includeGeminiFormulas ? "1" : "0"}`;
-      const webhooksPayload = [
-        {
-          eventTypes: ["ACTOR.RUN.SUCCEEDED"],
-          requestUrl: webhookUrl,
-          headersTemplate: JSON.stringify({
-            "x-webhook-secret": input.webhookSecret,
-            "Content-Type": "application/json",
-          }),
-          payloadTemplate: JSON.stringify({
-            scraperId: "apify-gmaps",
-            targetTab: input.targetTab,
-            enricherIds: input.enricherIds,
-            outputMode: input.outputMode,
-            maxResults: input.maxResults,
-            datasetId: "{{resource.defaultDatasetId}}",
-            runId: "{{resource.id}}",
-          }),
-        },
-      ];
-      const webhooksBase64 = Buffer.from(JSON.stringify(webhooksPayload)).toString("base64");
-
       const res = await fetch(
-        `https://api.apify.com/v2/acts/${ACTOR_ID}/runs?token=${encodeURIComponent(token)}&webhooks=${encodeURIComponent(webhooksBase64)}`,
+        `https://api.apify.com/v2/acts/${ACTOR_ID}/runs?token=${encodeURIComponent(token)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -70,17 +52,15 @@ export const apifyGoogleMapsScraper: ScraperPlugin = {
         const json = await res.json();
         return {
           jobId: json.data.id,
+          datasetId: json.data.defaultDatasetId,
           provider: `apify:gmaps (slot #${index + 1})`,
-          mode: "async-webhook",
+          mode: "async-poll",
           tokenIndex: index,
         };
       }
 
       lastError = `Apify slot #${index + 1} failed (${res.status}): ${await res.text()}`;
-      // Fail over to next token on quota/billing/auth errors
-      if (res.status !== 402 && res.status !== 403 && res.status !== 401) {
-        break;
-      }
+      if (res.status !== 402 && res.status !== 403 && res.status !== 401) break;
     }
 
     throw new Error(lastError);
