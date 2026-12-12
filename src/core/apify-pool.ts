@@ -59,7 +59,7 @@ export async function inspectTokenPool(): Promise<TokenStatus[]> {
           limitUsd,
           usedUsd: Number(usedUsd.toFixed(4)),
           remainingUsd,
-          healthy: remainingUsd >= 0.05,
+          healthy: remainingUsd >= 0.04,
         };
       } catch {
         return {
@@ -76,30 +76,23 @@ export async function inspectTokenPool(): Promise<TokenStatus[]> {
 }
 
 /**
- * Picks the first token in the pool with enough remaining balance (default >= $0.15).
+ * Returns ordered candidate tokens (highest remaining balance first) so callers
+ * can automatically fail over if a token returns HTTP 402/403.
  */
-export async function pickBestApifyToken(minRequiredUsd = 0.15): Promise<{ token: string; index: number }> {
+export async function getOrderedTokenCandidates(
+  minRequiredUsd = 0.04
+): Promise<Array<{ token: string; index: number }>> {
   const tokens = getApifyTokens();
   if (tokens.length === 0) {
     throw new Error("No Apify API token configured. Set APIFY_API_TOKENS in Vercel Environment Variables.");
   }
-
-  // If only 1 token, use it directly without extra latency
   if (tokens.length === 1) {
-    return { token: tokens[0], index: 0 };
+    return [{ token: tokens[0], index: 0 }];
   }
 
   const statuses = await inspectTokenPool();
-  const candidate = statuses.find((s) => s.healthy && (s.remainingUsd ?? 0) >= minRequiredUsd);
-  if (candidate) {
-    return { token: tokens[candidate.index], index: candidate.index };
-  }
-
-  // Fallback to whichever has the highest remaining balance
   const sorted = [...statuses].sort((a, b) => (b.remainingUsd ?? -1) - (a.remainingUsd ?? -1));
-  const best = sorted[0];
-  if (!best || (best.remainingUsd ?? 0) <= 0) {
-    throw new Error("All configured Apify tokens have reached their monthly credit limit.");
-  }
-  return { token: tokens[best.index], index: best.index };
+  const viable = sorted.filter((s) => (s.remainingUsd ?? 0) >= minRequiredUsd);
+  const chosen = viable.length > 0 ? viable : sorted;
+  return chosen.map((s) => ({ token: tokens[s.index], index: s.index }));
 }
