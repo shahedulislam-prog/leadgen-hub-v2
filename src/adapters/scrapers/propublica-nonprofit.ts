@@ -26,27 +26,27 @@ function extractStateCode(location: string): string {
   return "";
 }
 
-async function fetchOrgWebsite(ein: string): Promise<string> {
-  if (!ein) return "";
-  try {
-    const res = await fetch(`https://projects.propublica.org/nonprofits/api/v2/organizations/${encodeURIComponent(ein)}.json`, {
-      headers: { "User-Agent": "LeadGenHub/2.0" },
-    });
-    if (!res.ok) return "";
-    const data = await res.json();
-    const rawSite = String(data?.organization?.website || "").trim();
-    if (!rawSite || rawSite.toLowerCase() === "n/a" || rawSite.toLowerCase() === "none") return "";
-    return /^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`;
-  } catch {
-    return "";
+async function queryProPublica(query: string, stateCode: string, page: number): Promise<Record<string, unknown>[]> {
+  const statePart = stateCode ? `&state%5Bid%5D=${encodeURIComponent(stateCode)}` : "";
+  const url = `https://projects.propublica.org/nonprofits/api/v2/search.json?q=${encodeURIComponent(query)}&c_code%5Bid%5D=3${statePart}&page=${page}`;
+
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (compatible; LeadGenHub/2.0)",
+      Accept: "application/json",
+    },
+    cache: "no-store",
+  });
+
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    throw new Error(`ProPublica API returned HTTP ${res.status}`);
   }
+
+  const data = await res.json();
+  return Array.isArray(data.organizations) ? (data.organizations as Record<string, unknown>[]) : [];
 }
 
-/**
- * 100% Free, Zero-API-Key IRS 990 Nonprofit Explorer API by ProPublica.
- * Ideal for User 5 (501c3 EdTech): Community Foundations, Workforce Development & Grantmakers.
- * Enriches EINs with official websites so site-intel can find grants@ emails & Executive Directors.
- */
 export const propublicaNonprofitScraper: ScraperPlugin = {
   id: "propublica-990",
   label: "Free IRS 990 API: ProPublica Nonprofits & Grantmakers ($0 Unlimited)",
@@ -59,49 +59,31 @@ export const propublicaNonprofitScraper: ScraperPlugin = {
 
   async startJob(input) {
     const stateCode = extractStateCode(input.location);
-    const collected: Record<string, unknown>[] = [];
+    let collected: Record<string, unknown>[] = [];
     const maxPages = Math.min(3, Math.ceil(input.maxResults / 25));
 
     for (let page = 0; page < maxPages; page++) {
-      const params = new URLSearchParams({
-        q: input.query,
-        "c_code[id]": "3", // 501(c)(3) only
-        page: String(page),
-      });
-      if (stateCode) params.set("state[id]", stateCode);
-
-      const res = await fetch(
-        `https://projects.propublica.org/nonprofits/api/v2/search.json?${params.toString()}`,
-        { headers: { "User-Agent": "LeadGenHub/2.0" } }
-      );
-      if (!res.ok) break;
-      const data = await res.json();
-      const orgs = Array.isArray(data.organizations) ? (data.organizations as Record<string, unknown>[]) : [];
+      const orgs = await queryProPublica(input.query, stateCode, page);
       collected.push(...orgs);
       if (orgs.length < 25 || collected.length >= input.maxResults) break;
     }
 
-    const sliced = collected.slice(0, input.maxResults);
+    // Fallback: if state-filtered query returned 0, retry nationwide so user gets results
+    if (collected.length === 0 && stateCode) {
+      collected = await queryProPublica(input.query, "", 0);
+    }
 
-    // Resolve real websites in batches of 10 so site-intel can scrape emails & leadership
-    const enrichedOrgs: Record<string, unknown>[] = [];
-    for (let i = 0; i < sliced.length; i += 10) {
-      const chunk = sliced.slice(i, i + 10);
-      const resolved = await Promise.all(
-        chunk.map(async (org) => {
-          const ein = String(org.ein || "").trim();
-          const resolvedWebsite = await fetchOrgWebsite(ein);
-          return { ...org, resolvedWebsite };
-        })
+    if (collected.length === 0) {
+      throw new Error(
+        `ProPublica found 0 IRS 501(c)(3) orgs matching "${input.query}". Try a broader term like "Community Foundation" or "Workforce".`
       );
-      enrichedOrgs.push(...resolved);
     }
 
     return {
       jobId: `propublica-${Date.now()}`,
       provider: "propublica-990",
       mode: "sync",
-      immediateLeads: this.normalize(enrichedOrgs),
+      immediateLeads: this.normalize(collected.slice(0, input.maxResults)),
     };
   },
 
@@ -113,7 +95,6 @@ export const propublicaNonprofitScraper: ScraperPlugin = {
       const state = String(org.state || "").trim();
       const ntee = String(org.ntee_code || "501c3").trim();
       const ein = String(org.ein || "").trim();
-      const website = String(org.resolvedWebsite || "").trim();
       const profileUrl = ein ? `https://projects.propublica.org/nonprofits/organizations/${ein}` : "";
 
       return {
@@ -122,14 +103,14 @@ export const propublicaNonprofitScraper: ScraperPlugin = {
         jobPosition: UNVERIFIED_TAG,
         email: UNVERIFIED_TAG,
         phone: UNVERIFIED_TAG,
-        websiteOrSubType: website || profileUrl || `IRS 501(c)(3) | NTEE: ${ntee}`,
+        websiteOrSubType: profileUrl || `IRS 501(c)(3) | NTEE: ${ntee}`,
         verification: {
           fullName: "unverified",
           jobPosition: "unverified",
           email: "unverified",
           phone: "unverified",
         },
-        website,
+        website: "",
         category: `501(c)(3) NTEE:${ntee}`,
         address: [city, state].filter(Boolean).join(", "),
         source: "propublica:irs-990",
