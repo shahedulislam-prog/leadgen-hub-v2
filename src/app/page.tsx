@@ -519,7 +519,7 @@ export default function LeadGenHubStudio() {
               </div>
               <div>
                 <h1 className="font-display text-2xl font-bold tracking-tight" style={{ color: "var(--ink-primary)" }}>
-                  LeadGen Hub
+                  LID
                 </h1>
                 <p className="font-mono text-[11px]" style={{ color: "var(--ink-muted)" }}>
                   v3.1 · STUDIO PIPELINE
@@ -551,7 +551,7 @@ export default function LeadGenHubStudio() {
           </div>
 
           <p className="text-sm leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
-            Enter your team access PIN to scrape, verify, and sync clean B2B leads straight into your master Google Sheet.
+            Try to get in, if you can
           </p>
 
           <form
@@ -638,7 +638,7 @@ export default function LeadGenHubStudio() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-display text-lg font-bold tracking-tight sm:text-xl" style={{ color: "var(--ink-primary)" }}>
-                  LeadGen Hub
+                  LID
                 </h1>
                 <span
                   className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
