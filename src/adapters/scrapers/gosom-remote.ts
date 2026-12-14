@@ -1,5 +1,8 @@
+import zlib from "node:zlib";
 import { LeadRecord, ScraperPlugin } from "@/core/types";
 import { cleanWebsiteUrl, UNVERIFIED_TAG } from "@/core/pipeline";
+
+const WORKFLOW_FILE = "gosom-scraper.yml";
 
 function cleanEnv(val?: string): string {
   return String(val || "")
@@ -8,203 +11,245 @@ function cleanEnv(val?: string): string {
     .trim();
 }
 
-function getGosomConfig() {
-  const baseUrl = cleanEnv(process.env.GOSOM_API_URL).replace(/\/+$/, "");
-  const token = cleanEnv(process.env.GOSOM_API_TOKEN);
-  const mode = cleanEnv(process.env.GOSOM_API_MODE).toLowerCase(); // optional: "saas" | "web"
-  return { baseUrl, token, mode };
+function getGithubConfig(): { token: string; repo: string; ref: string } {
+  const token = cleanEnv(process.env.GITHUB_ACTIONS_TOKEN || process.env.GITHUB_TOKEN);
+  const explicitRepo = cleanEnv(process.env.GITHUB_REPO);
+  const vercelOwner = cleanEnv(process.env.VERCEL_GIT_REPO_OWNER);
+  const vercelSlug = cleanEnv(process.env.VERCEL_GIT_REPO_SLUG);
+  const repo = explicitRepo || (vercelOwner && vercelSlug ? `${vercelOwner}/${vercelSlug}` : "");
+  const ref = cleanEnv(process.env.GITHUB_BRANCH) || "main";
+  return { token, repo, ref };
 }
 
-function buildGosomHeaders(token: string): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) {
-    // Supports Private Hugging Face Spaces (Bearer hf_...) AND gosom SaaS Edition (X-API-Key)
-    headers["Authorization"] = `Bearer ${token}`;
-    headers["X-API-Key"] = token;
-  }
-  return headers;
+function ghHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "Content-Type": "application/json",
+    "User-Agent": "Lid-LeadGen-Hub/3.1",
+  };
 }
 
-function parseCsvToObjects(csvText: string): Record<string, string>[] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < csvText.length; i++) {
-    const ch = csvText[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (csvText[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\r") {
-      // skip CR
-    } else if (ch === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += ch;
+/**
+ * Zero-dependency ZIP extractor using the Central Directory (handles actions/upload-artifact@v4 data descriptors).
+ */
+function extractJsonFromZip(buf: Buffer): unknown[] {
+  let eocdPos = -1;
+  const minPos = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minPos; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdPos = i;
+      break;
     }
   }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
+  if (eocdPos === -1) throw new Error("Invalid ZIP artifact returned by GitHub Actions.");
+
+  const cdSize = buf.readUInt32LE(eocdPos + 12);
+  const cdOffset = buf.readUInt32LE(eocdPos + 16);
+
+  let pos = cdOffset;
+  const end = cdOffset + cdSize;
+  while (pos + 46 <= end) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localOffset = buf.readUInt32LE(pos + 42);
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+
+    if (name.endsWith(".json")) {
+      if (buf.readUInt32LE(localOffset) !== 0x04034b50) {
+        throw new Error("Corrupt local header inside GitHub Actions artifact.");
+      }
+      const lfhNameLen = buf.readUInt16LE(localOffset + 26);
+      const lfhExtraLen = buf.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + lfhNameLen + lfhExtraLen;
+      const chunk = buf.subarray(dataStart, dataStart + compSize);
+
+      const text =
+        method === 0
+          ? chunk.toString("utf8")
+          : method === 8
+          ? zlib.inflateRawSync(chunk).toString("utf8")
+          : "";
+
+      if (!text) throw new Error(`Unsupported ZIP compression method (${method}).`);
+      const parsed = JSON.parse(text);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+
+    pos += 46 + nameLen + extraLen + commentLen;
   }
 
-  if (rows.length < 2) return [];
-  const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").trim().toLowerCase());
-  const out: Record<string, string>[] = [];
-
-  for (let r = 1; r < rows.length; r++) {
-    const cols = rows[r];
-    if (cols.every((c) => !c.trim())) continue;
-    const obj: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      if (h) obj[h] = (cols[idx] || "").trim();
-    });
-    out.push(obj);
-  }
-  return out;
+  return [];
 }
 
 export async function getGosomJobStatus(jobId: string): Promise<{
-  status: "RUNNING" | "SUCCEEDED" | "FAILED";
+  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
+  datasetId: string;
   rawStatus: string;
 }> {
-  const { baseUrl, token } = getGosomConfig();
-  if (!baseUrl) throw new Error("GOSOM_API_URL is not configured in Vercel.");
+  const { token, repo } = getGithubConfig();
+  if (!token || !repo) {
+    throw new Error("Set GITHUB_ACTIONS_TOKEN and GITHUB_REPO in Vercel Environment Variables.");
+  }
 
-  const res = await fetch(`${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-    headers: buildGosomHeaders(token),
-    cache: "no-store",
-  });
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=20`,
+    { headers: ghHeaders(token), cache: "no-store" }
+  );
 
   if (!res.ok) {
-    throw new Error(`gosom status check failed (${res.status}): ${(await res.text()).slice(0, 160)}`);
+    throw new Error(`GitHub Actions status check failed (${res.status}): ${(await res.text()).slice(0, 160)}`);
   }
 
-  const data = (await res.json()) as Record<string, unknown>;
-  const raw = String(data.Status ?? data.status ?? "working").toLowerCase();
+  const data = (await res.json()) as {
+    workflow_runs?: Array<{
+      id: number;
+      name?: string;
+      display_title?: string;
+      status?: string;
+      conclusion?: string | null;
+    }>;
+  };
 
-  if (raw === "ok" || raw === "completed" || raw === "done" || raw === "succeeded") {
-    return { status: "SUCCEEDED", rawStatus: raw };
+  const targetName = `gosom:${jobId}`;
+  const run = (data.workflow_runs || []).find(
+    (r) => r.name === targetName || r.display_title === targetName
+  );
+
+  if (!run) {
+    return { status: "QUEUED", datasetId: jobId, rawStatus: "starting runner" };
   }
-  if (raw === "failed" || raw === "error" || raw === "cancelled" || raw === "discarded") {
-    return { status: "FAILED", rawStatus: raw };
+
+  const ghStatus = String(run.status || "queued").toLowerCase();
+  if (ghStatus !== "completed") {
+    return {
+      status: ghStatus === "queued" ? "QUEUED" : "RUNNING",
+      datasetId: String(run.id),
+      rawStatus: ghStatus,
+    };
   }
-  return { status: "RUNNING", rawStatus: raw };
+
+  const conclusion = String(run.conclusion || "failure").toLowerCase();
+  return {
+    status: conclusion === "success" ? "SUCCEEDED" : "FAILED",
+    datasetId: String(run.id),
+    rawStatus: conclusion,
+  };
 }
 
-export async function fetchGosomJobResults(jobId: string): Promise<unknown[]> {
-  const { baseUrl, token } = getGosomConfig();
-  if (!baseUrl) throw new Error("GOSOM_API_URL is not configured in Vercel.");
+export async function fetchGosomJobResults(runIdOrJobId: string): Promise<unknown[]> {
+  const { token, repo } = getGithubConfig();
+  if (!token || !repo) {
+    throw new Error("Set GITHUB_ACTIONS_TOKEN and GITHUB_REPO in Vercel Environment Variables.");
+  }
 
-  const headers = buildGosomHeaders(token);
+  let numericRunId = runIdOrJobId;
+  if (!/^\d+$/.test(numericRunId)) {
+    const info = await getGosomJobStatus(runIdOrJobId);
+    numericRunId = info.datasetId;
+  }
 
-  // 1. Standard Docker -web mode CSV download
-  const dlRes = await fetch(`${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}/download`, {
-    headers,
-    cache: "no-store",
-  });
-
-  if (dlRes.ok) {
-    const contentType = (dlRes.headers.get("content-type") || "").toLowerCase();
-    const text = await dlRes.text();
-    if (contentType.includes("application/json")) {
-      try {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) return parsed;
-        if (Array.isArray(parsed?.results)) return parsed.results;
-        if (Array.isArray(parsed?.data)) return parsed.data;
-      } catch {
-        // fall through to CSV parser
-      }
+  let artifact: { id: number; name: string; archive_download_url: string } | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const listRes = await fetch(
+      `https://api.github.com/repos/${repo}/actions/runs/${encodeURIComponent(numericRunId)}/artifacts`,
+      { headers: ghHeaders(token), cache: "no-store" }
+    );
+    if (!listRes.ok) {
+      throw new Error(`Could not list GitHub artifacts (${listRes.status})`);
     }
-    return parseCsvToObjects(text);
+    const listData = (await listRes.json()) as {
+      artifacts?: Array<{ id: number; name: string; archive_download_url: string }>;
+    };
+    artifact = (listData.artifacts || [])[0];
+    if (artifact) break;
+    await new Promise((r) => setTimeout(r, 1500));
   }
 
-  // 2. Fallback for gosom SaaS Edition (results inside GET /api/v1/jobs/{id})
-  const jobRes = await fetch(`${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-    headers,
+  if (!artifact) return [];
+
+  // Handle 302 redirect manually so GitHub Bearer token is NOT forwarded to Azure Blob Storage
+  const redirectRes = await fetch(artifact.archive_download_url, {
+    headers: ghHeaders(token),
+    redirect: "manual",
     cache: "no-store",
   });
-  if (!jobRes.ok) {
-    throw new Error(`Could not download gosom results (${dlRes.status} / ${jobRes.status})`);
+
+  let zipBuf: Buffer;
+  if (redirectRes.status >= 300 && redirectRes.status < 400) {
+    const downloadUrl = redirectRes.headers.get("location");
+    if (!downloadUrl) throw new Error("GitHub artifact redirect missing Location header.");
+    const blobRes = await fetch(downloadUrl, { cache: "no-store" });
+    if (!blobRes.ok) throw new Error(`Artifact blob download failed (${blobRes.status})`);
+    zipBuf = Buffer.from(await blobRes.arrayBuffer());
+  } else if (redirectRes.ok) {
+    zipBuf = Buffer.from(await redirectRes.arrayBuffer());
+  } else {
+    throw new Error(`GitHub artifact download failed (${redirectRes.status})`);
   }
 
-  const jobData = (await jobRes.json()) as Record<string, unknown>;
-  if (Array.isArray(jobData.results)) return jobData.results;
-  if (Array.isArray(jobData.data)) return jobData.data;
-  return [];
+  return extractJsonFromZip(zipBuf);
 }
 
 export const gosomRemoteScraper: ScraperPlugin = {
   id: "gosom-remote",
-  label: "Open-Source: gosom/google-maps-scraper ($0 Self-Hosted)",
+  label: "Open-Source: gosom Google Maps ($0 GitHub Cloud)",
   description:
-    "Async integration for self-hosted gosom/google-maps-scraper (Docker -web mode or SaaS Edition). Zero Apify credits used.",
+    "Runs open-source gosom/google-maps-scraper on a free 7 GB RAM GitHub Actions runner — 100% cloud, zero Apify credits.",
   mode: "async-poll",
-  costNote: "$0 unlimited (external Docker / Hugging Face Space / VPS)",
+  costNote: "$0 cloud (GitHub Actions runner · ~2–3 min per search)",
   recommendedFor: ["enterprise", "real-estate", "nonprofit"],
-  enabled: () => Boolean(cleanEnv(process.env.GOSOM_API_URL)),
+  enabled: () => {
+    const { token, repo } = getGithubConfig();
+    return Boolean(token && repo);
+  },
 
   async startJob(input) {
-    const { baseUrl, token, mode } = getGosomConfig();
-    if (!baseUrl) throw new Error("GOSOM_API_URL is not set in Vercel Environment Variables.");
+    const { token, repo, ref } = getGithubConfig();
+    if (!token || !repo) {
+      throw new Error("Set GITHUB_ACTIONS_TOKEN and GITHUB_REPO in Vercel Environment Variables.");
+    }
 
-    const headers = buildGosomHeaders(token);
+    const jobId = `gh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const keyword = input.location ? `${input.query} in ${input.location}` : input.query;
     const depth = Math.max(1, Math.min(8, Math.ceil(input.maxResults / 15)));
 
-    if (mode === "saas") {
-      const res = await fetch(`${baseUrl}/api/v1/scrape`, {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+      {
         method: "POST",
-        headers,
-        body: JSON.stringify({ keyword, lang: "en", max_depth: depth }),
-      });
-      if (!res.ok) throw new Error(`gosom SaaS failed (${res.status}): ${(await res.text()).slice(0, 180)}`);
-      const data = (await res.json()) as Record<string, unknown>;
-      const jobId = String(data.job_id || data.id || "");
-      if (!jobId) throw new Error("gosom SaaS did not return a job_id.");
-      return { jobId, datasetId: jobId, provider: "gosom:saas", mode: "async-poll", tokenIndex: 0 };
-    }
-
-    const res = await fetch(`${baseUrl}/api/v1/jobs`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        name: `lid-${Date.now()}`,
-        keywords: [keyword],
-        lang: "en",
-        depth,
-        email: false, // Lid runs its own anti-placeholder website enricher in Stage 3
-        max_time: 180,
-      }),
-    });
+        headers: ghHeaders(token),
+        body: JSON.stringify({
+          ref,
+          inputs: {
+            job_id: jobId,
+            query: keyword,
+            depth: String(depth),
+            max_results: String(input.maxResults),
+          },
+        }),
+      }
+    );
 
     if (!res.ok) {
-      throw new Error(`gosom failed (${res.status}): ${(await res.text()).slice(0, 180)}`);
+      const detail = await res.text();
+      throw new Error(
+        `GitHub Actions trigger failed (${res.status}). Confirm .github/workflows/${WORKFLOW_FILE} exists on "${ref}" and GITHUB_ACTIONS_TOKEN has Actions: Read and write. Details: ${detail.slice(0, 140)}`
+      );
     }
 
-    const data = (await res.json()) as Record<string, unknown>;
-    const jobId = String(data.id || data.ID || data.job_id || "");
-    if (!jobId) throw new Error("gosom did not return a job ID.");
-
-    return { jobId, datasetId: jobId, provider: "gosom:web", mode: "async-poll", tokenIndex: 0 };
+    return {
+      jobId,
+      datasetId: jobId,
+      provider: "github:gosom ($0)",
+      mode: "async-poll",
+      tokenIndex: 0,
+    };
   },
 
   normalize(rawItems: unknown[]): LeadRecord[] {
@@ -217,9 +262,9 @@ export const gosomRemoteScraper: ScraperPlugin = {
         firstEmail = item.emails.split(/[,;\s]+/)[0].trim();
       }
 
-      const phone = String(item.phone || item.phone_number || "").trim();
-      const website = cleanWebsiteUrl(String(item.website || item.web_site || ""));
-      const category = String(item.category || item.category_name || "").trim();
+      const phone = String(item.phone || "").trim();
+      const website = cleanWebsiteUrl(String(item.website || ""));
+      const category = String(item.category || "").trim();
 
       return {
         companyName: String(item.title || item.name || "").trim() || UNVERIFIED_TAG,
@@ -236,8 +281,8 @@ export const gosomRemoteScraper: ScraperPlugin = {
         },
         website,
         category,
-        address: String(item.address || item.complete_address || ""),
-        source: "opensource:gosom",
+        address: String(item.address || ""),
+        source: "opensource:gosom-gh",
         scrapedAt: now,
       };
     });
