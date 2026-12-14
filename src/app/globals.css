@@ -2,7 +2,121 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Strawberry Cream Gelato — Light Mode (Default) */
+  --bg-canvas: #fff9f5;          /* Warm Vanilla Bean Ice Cream */
+  --bg-surface: #ffffff;         /* Whipped Cream Card */
+  --bg-subtle: #fff1f4;          /* Strawberry Milk Soft Surface */
+  --bg-input: #fffafb;           /* Blush Cream Input Well */
+  --bg-hover: #ffe8ee;           /* Baby Pink Hover */
+
+  --border-hairline: #f4d8e0;    /* Rose Wafer Hairline */
+  --border-strong: #ebbac7;      /* Berry Ribbon Focus Border */
+
+  --ink-primary: #2b171d;        /* Dark Berry Espresso (16.2:1 AAA) */
+  --ink-secondary: #6e4b56;      /* Plum Cocoa (7.2:1 AAA) */
+  --ink-muted: #8c5e6b;          /* Dusty Rose Label (5.35:1 AA) */
+
+  --accent-primary: #d93855;     /* Baby Red Sorbet CTA (4.52:1 AA w/ white) */
+  --accent-hover: #c22946;       /* Ripe Strawberry Hover (5.68:1 AA) */
+  --accent-soft: #ffe4eb;        /* Baby Pink Badge Fill */
+  --accent-soft-ink: #a81d3a;    /* Raspberry Syrup Ink (6.05:1 AA) */
+  --accent-ring: rgba(217, 56, 85, 0.18);
+
+  /* Ice-Cream Semantic Accents */
+  --mint-bg: #ebfbf4;            /* Pistachio Mint Cream */
+  --mint-border: #b6ebd3;
+  --mint-ink: #0e6b4f;           /* 6.07:1 AA */
+
+  --peach-bg: #fff6e5;           /* Butter Peach Sorbet */
+  --peach-border: #f5d8a3;
+  --peach-ink: #8f4f06;          /* 5.95:1 AA */
+
+  --cherry-bg: #fff0f3;          /* Cherry Sorbet Alert */
+  --cherry-border: #f7b8c5;
+  --cherry-ink: #b01e3a;
+
+  --header-bg: rgba(255, 249, 245, 0.82);
+  --glow-a: rgba(255, 198, 214, 0.42);
+  --glow-b: rgba(255, 224, 194, 0.45);
+}
+
+[data-theme="cherry"] {
+  /* Dark Cherry Espresso — Late-Night Mode (WCAG AAA) */
+  --bg-canvas: #170e12;          /* Dark Cherry Espresso */
+  --bg-surface: #22151b;         /* Black Forest Card */
+  --bg-subtle: #2c1b23;          /* Berry Velvet Well */
+  --bg-input: #1b1015;           /* Deep Cocoa Input */
+  --bg-hover: #38222c;           /* Warm Plum Hover */
+
+  --border-hairline: #3d2530;
+  --border-strong: #5d3748;
+
+  --ink-primary: #fff2f5;        /* Whipped Cream Ink (17.4:1 AAA) */
+  --ink-secondary: #d4b3be;      /* Soft Strawberry Milk (9.2:1 AAA) */
+  --ink-muted: #a67f8e;          /* Dusty Petal */
+
+  --accent-primary: #ff6b86;     /* Glowing Baby Red */
+  --accent-hover: #ff859b;
+  --accent-soft: rgba(255, 107, 134, 0.16);
+  --accent-soft-ink: #ffb3c1;
+  --accent-ring: rgba(255, 107, 134, 0.25);
+
+  --mint-bg: rgba(16, 185, 129, 0.13);
+  --mint-border: rgba(52, 211, 153, 0.30);
+  --mint-ink: #6ee7b7;
+
+  --peach-bg: rgba(245, 158, 11, 0.14);
+  --peach-border: rgba(251, 191, 36, 0.28);
+  --peach-ink: #fcd34d;
+
+  --cherry-bg: rgba(244, 63, 94, 0.14);
+  --cherry-border: rgba(251, 113, 133, 0.35);
+  --cherry-ink: #fda4af;
+
+  --header-bg: rgba(23, 14, 18, 0.80);
+  --glow-a: rgba(217, 56, 85, 0.16);
+  --glow-b: rgba(255, 143, 163, 0.10);
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  scroll-behavior: smooth;
+}
+
 body {
-  background-color: #0b0f19;
-  color: #e5e7eb;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  background-image:
+    radial-gradient(62rem 36rem at 12% -10%, var(--glow-a), transparent 62%),
+    radial-gradient(52rem 32rem at 90% -8%, var(--glow-b), transparent 60%);
+  background-attachment: fixed;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+::selection {
+  background-color: #ffd6e0;
+  color: #6b1126;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--accent-primary);
 }

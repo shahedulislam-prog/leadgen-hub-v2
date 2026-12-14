@@ -2,8 +2,12 @@ import dns from "node:dns/promises";
 import { EnricherPlugin, LeadRecord } from "@/core/types";
 import { UNVERIFIED_TAG } from "@/core/pipeline";
 
-const DISPOSABLE = new Set(["mailinator.com", "guerrillamail.com", "tempmail.com", "10minutemail.com", "yopmail.com"]);
-const ROLE_PREFIX = /^(info|contact|hello|sales|support|admin|office|team|hi|enquiries|billing|hr|careers|grants)@/i;
+const DISPOSABLE = new Set([
+  "mailinator.com", "guerrillamail.com", "tempmail.com", "10minutemail.com", "yopmail.com",
+  "domain.com", "example.com", "example.org", "company.com", "email.com",
+]);
+const ROLE_PREFIX =
+  /^(info|contact|hello|sales|support|admin|office|team|hi|enquiries|inquiries|inquiry|billing|hr|careers|grants|general|service|services|dispatch|scheduling|appointments|estimates|quotes|reception|frontdesk|customerservice|help|helpdesk|marketing|operations|ops|accounting|accounts|press|media|booking|bookings)@/i;
 const mxCache = new Map<string, boolean>();
 
 async function hasValidMx(domain: string): Promise<boolean> {
@@ -22,7 +26,7 @@ async function hasValidMx(domain: string): Promise<boolean> {
 export const dnsMxEmailVerifier: EnricherPlugin = {
   id: "dns-mx-verify",
   label: "Built-In: DNS / MX Email Verifier ($0)",
-  description: "Validates syntax, blocks disposable domains, verifies live DNS MX servers, and flags role accounts.",
+  description: "Validates syntax, blocks disposable & dummy domains, verifies live DNS MX servers, and flags role emails.",
   costNote: "$0 (runs natively on Vercel)",
   defaultSelected: true,
   enabled: () => true,

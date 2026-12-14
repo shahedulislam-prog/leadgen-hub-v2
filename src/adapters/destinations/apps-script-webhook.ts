@@ -1,8 +1,20 @@
 import { DestinationPlugin } from "@/core/types";
-import { formatStrictField, normalizeDomain, UNVERIFIED_TAG } from "@/core/pipeline";
+import { cleanWebsiteUrl, formatStrictField, normalizeDomain, UNVERIFIED_TAG } from "@/core/pipeline";
+
+function cleanEnv(val?: string): string {
+  return String(val || "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+}
+
+function maskUrlTail(url: string): string {
+  const clean = url.replace(/\/exec.*$/i, "");
+  return clean.length > 10 ? `...${clean.slice(-10)}/exec` : url;
+}
 
 async function postToAppsScript(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const url = (process.env.GOOGLE_APPS_SCRIPT_URL || "").trim();
+  const url = cleanEnv(process.env.GOOGLE_APPS_SCRIPT_URL);
   if (!url) throw new Error("GOOGLE_APPS_SCRIPT_URL is not set in Vercel Environment Variables.");
 
   const res = await fetch(url, {
@@ -14,7 +26,7 @@ async function postToAppsScript(body: Record<string, unknown>): Promise<Record<s
 
   const rawText = await res.text();
   if (!res.ok) {
-    throw new Error(`Apps Script HTTP ${res.status}: ${rawText.slice(0, 180)}`);
+    throw new Error(`Apps Script HTTP ${res.status} (${maskUrlTail(url)}): ${rawText.slice(0, 180)}`);
   }
 
   let data: Record<string, unknown>;
@@ -22,14 +34,12 @@ async function postToAppsScript(body: Record<string, unknown>): Promise<Record<s
     data = JSON.parse(rawText);
   } catch {
     throw new Error(
-      "Apps Script returned HTML instead of JSON. Fix: in Apps Script click Deploy -> Manage deployments -> Edit -> set 'Who has access: Anyone' and ensure Vercel GOOGLE_APPS_SCRIPT_URL ends with /exec."
+      `Apps Script (${maskUrlTail(url)}) returned HTML instead of JSON. Re-deploy with 'Who has access: Anyone' and confirm GOOGLE_APPS_SCRIPT_URL ends with /exec.`
     );
   }
 
   if (data.error) {
-    throw new Error(
-      `Apps Script error: "${String(data.error)}". Ensure GOOGLE_APPS_SCRIPT_SECRET in Vercel matches SECRET_TOKEN in Code.gs.`
-    );
+    throw new Error(`Apps Script (${maskUrlTail(url)}) rejected request: ${String(data.error)}`);
   }
   return data;
 }
@@ -37,18 +47,20 @@ async function postToAppsScript(body: Record<string, unknown>): Promise<Record<s
 export const appsScriptDestination: DestinationPlugin = {
   id: "apps-script",
   label: "Google Apps Script Web App",
-  enabled: () => Boolean(process.env.GOOGLE_APPS_SCRIPT_URL),
+  enabled: () => Boolean(cleanEnv(process.env.GOOGLE_APPS_SCRIPT_URL)),
 
   async ping() {
     try {
-      await postToAppsScript({
-        secret: process.env.GOOGLE_APPS_SCRIPT_SECRET || "",
+      const secret = cleanEnv(process.env.GOOGLE_APPS_SCRIPT_SECRET);
+      const data = await postToAppsScript({
+        secret,
         tabName: "Enterprise_1",
         outputMode: "clean-6-col",
         includeGeminiFormulas: false,
         leads: [],
       });
-      return { ok: true, detail: "Connected! Google Apps Script accepted secret & returned valid JSON." };
+      const ver = data.version ? ` (${String(data.version)})` : "";
+      return { ok: true, detail: `Connected${ver}! Apps Script accepted secret & returned valid JSON.` };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : "Ping failed" };
     }
@@ -59,23 +71,28 @@ export const appsScriptDestination: DestinationPlugin = {
       return { destination: "apps-script", tabName, writtenCount: 0, skippedDuplicates: 0, skippedSuppressed: 0 };
     }
 
+    const secret = cleanEnv(process.env.GOOGLE_APPS_SCRIPT_SECRET);
     const data = await postToAppsScript({
-      secret: process.env.GOOGLE_APPS_SCRIPT_SECRET || "",
+      secret,
       tabName,
       outputMode,
       includeGeminiFormulas,
-      leads: leads.map((l) => ({
-        companyName: l.companyName || UNVERIFIED_TAG,
-        fullName: formatStrictField(l.fullName, l.verification.fullName),
-        jobPosition: formatStrictField(l.jobPosition, l.verification.jobPosition),
-        email: formatStrictField(l.email, l.verification.email),
-        phone: formatStrictField(l.phone, l.verification.phone),
-        websiteOrSubType: l.websiteOrSubType || l.website || l.category || UNVERIFIED_TAG,
-        domain: normalizeDomain(l.website || l.websiteOrSubType),
-        address: l.address || "",
-        websiteSnippet: (l.websiteSnippet || "").slice(0, 300),
-        source: l.source,
-      })),
+      leads: leads.map((l) => {
+        const cleanSite = cleanWebsiteUrl(l.website || l.websiteOrSubType);
+        const displaySite = cleanSite || l.websiteOrSubType || l.category || UNVERIFIED_TAG;
+        return {
+          companyName: l.companyName || UNVERIFIED_TAG,
+          fullName: formatStrictField(l.fullName, l.verification.fullName),
+          jobPosition: formatStrictField(l.jobPosition, l.verification.jobPosition),
+          email: formatStrictField(l.email, l.verification.email),
+          phone: formatStrictField(l.phone, l.verification.phone),
+          websiteOrSubType: displaySite,
+          domain: normalizeDomain(cleanSite || l.websiteOrSubType),
+          address: l.address || "",
+          websiteSnippet: (l.websiteSnippet || "").slice(0, 300),
+          source: l.source,
+        };
+      }),
     });
 
     return {

@@ -2,6 +2,24 @@ import { EnricherPlugin, LeadRecord } from "./types";
 
 export const UNVERIFIED_TAG = "[UNVERIFIED]";
 
+export function cleanWebsiteUrl(raw?: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed || trimmed === UNVERIFIED_TAG) return "";
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const u = new URL(withProto);
+    const trackingKeys = [
+      "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+      "utm_id", "gclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "ref",
+    ];
+    for (const key of trackingKeys) u.searchParams.delete(key);
+    const cleaned = u.toString();
+    return cleaned.endsWith("?") ? cleaned.slice(0, -1) : cleaned;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function formatStrictField(
   value: string | undefined,
   state: LeadRecord["verification"][keyof LeadRecord["verification"]]
@@ -39,13 +57,11 @@ export function normalizeDomain(url?: string): string {
 export function deduplicateBatch(leads: LeadRecord[]): LeadRecord[] {
   const seen = new Set<string>();
   const out: LeadRecord[] = [];
-
   for (const lead of leads) {
     const domain = normalizeDomain(lead.website);
     const email = lead.email && lead.email !== UNVERIFIED_TAG ? lead.email.toLowerCase().trim() : "";
     const phone = lead.phone && lead.phone !== UNVERIFIED_TAG ? lead.phone.replace(/\D/g, "") : "";
     const comp = lead.companyName.toLowerCase().trim();
-
     const key = domain ? `d:${domain}` : email ? `e:${email}` : phone ? `p:${phone}` : `c:${comp}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -62,19 +78,14 @@ export async function runEnrichmentPipeline(params: {
 }): Promise<LeadRecord[]> {
   let current = deduplicateBatch(params.rawLeads);
   const deadlineMs = Date.now() + (params.timeBudgetMs ?? 22_000);
-
   for (const enricher of params.enrichers) {
-    if (Date.now() >= deadlineMs) {
-      console.warn(`[Pipeline] Time budget reached before "${enricher.id}", preserving partial enrichment.`);
-      break;
-    }
+    if (Date.now() >= deadlineMs) break;
     try {
       current = await enricher.enrich(current, deadlineMs);
     } catch (err) {
       console.error(`[Pipeline] Enricher "${enricher.id}" failed (non-fatal):`, err);
     }
   }
-
   current.sort((a, b) => leadQualityScore(b) - leadQualityScore(a));
   return current.slice(0, params.maxResults);
 }

@@ -1,5 +1,5 @@
 import { LeadRecord, ScraperPlugin } from "@/core/types";
-import { UNVERIFIED_TAG } from "@/core/pipeline";
+import { cleanWebsiteUrl, UNVERIFIED_TAG } from "@/core/pipeline";
 import { getApifyTokens, getOrderedTokenCandidates } from "@/core/apify-pool";
 
 const ACTOR_ID = "compass~crawler-google-places";
@@ -71,7 +71,7 @@ export const apifyGoogleMapsScraper: ScraperPlugin = {
     return (rawItems as Record<string, unknown>[]).map((item) => {
       const companyName = String(item.title || item.name || "").trim() || UNVERIFIED_TAG;
       const phone = String(item.phone || item.phoneUnformatted || "").trim();
-      const website = String(item.website || "").trim();
+      const website = cleanWebsiteUrl(String(item.website || ""));
       const category = String(item.categoryName || "").trim();
 
       return {
