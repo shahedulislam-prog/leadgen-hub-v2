@@ -6,3 +6,4 @@ Re-architected for 100% reliability on Vercel:
 3. **1-Click Google Sheet Diagnostic (`GET /api/health`):** Verifies your Apps Script URL, `Anyone` permissions, and `SECRET_TOKEN` before spending $0.0001.
 4. **Hard Time-Budget Enrichment:** `site-intel.ts` enforces a 22-second deadline so Vercel never times out even on 50–100 leads.
 5. **Live 6-Column Table + CSV Backup:** Every run displays leads directly inside the browser alongside Google Sheets sync status.
+ 
