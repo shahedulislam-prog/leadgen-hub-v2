@@ -1,0 +1,105 @@
+name: Lid Cloud Scraper (gosom)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Unique Lid Job ID"
+        required: true
+        type: string
+      query:
+        description: "Search query (e.g. HVAC contractor in Dallas, TX)"
+        required: true
+        type: string
+      depth:
+        description: "Google Maps scroll depth (1-8)"
+        required: false
+        default: "2"
+        type: string
+      max_results:
+        description: "Max listings to return"
+        required: false
+        default: "50"
+        type: string
+
+run-name: "gosom:${{ inputs.job_id }}"
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Prepare query & output directory
+        env:
+          QUERY_TEXT: ${{ inputs.query }}
+        run: |
+          mkdir -p "$PWD/work"
+          chmod 777 "$PWD/work"
+          printf '%s\n' "$QUERY_TEXT" > "$PWD/work/queries.txt"
+          echo "Query prepared: $QUERY_TEXT"
+
+      - name: Run gosom/google-maps-scraper in Docker ($0)
+        env:
+          DEPTH: ${{ inputs.depth }}
+        run: |
+          set +e
+          timeout 240s docker run --rm \
+            -v "$PWD/work:/work" \
+            gosom/google-maps-scraper:latest \
+            -input /work/queries.txt \
+            -results /work/results.jsonl \
+            -json \
+            -lang en \
+            -depth "${DEPTH:-2}" \
+            -c 4 \
+            -exit-on-inactivity 60s
+          EXIT_CODE=$?
+          echo "gosom finished with exit code $EXIT_CODE"
+          if [ ! -f "$PWD/work/results.jsonl" ]; then
+            touch "$PWD/work/results.jsonl"
+          fi
+
+      - name: Convert JSONL to compact results.json
+        env:
+          MAX_RESULTS: ${{ inputs.max_results }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          limit = int(os.environ.get("MAX_RESULTS") or 50)
+          items = []
+          src = os.path.join(os.getcwd(), "work", "results.jsonl")
+
+          if os.path.exists(src):
+              with open(src, "r", encoding="utf-8", errors="ignore") as f:
+                  for line in f:
+                      line = line.strip()
+                      if not line:
+                          continue
+                      try:
+                          obj = json.loads(line)
+                          if not isinstance(obj, dict):
+                              continue
+                          items.append({
+                              "title": obj.get("title") or obj.get("name") or "",
+                              "category": obj.get("category") or "",
+                              "address": obj.get("address") or "",
+                              "website": obj.get("website") or obj.get("web_site") or "",
+                              "phone": obj.get("phone") or "",
+                              "emails": obj.get("emails") or [],
+                          })
+                      except Exception:
+                          continue
+
+          with open("results.json", "w", encoding="utf-8") as out:
+              json.dump(items[: max(limit * 2, 20)], out)
+
+          print(f"Saved {len(items)} scraped listings to results.json")
+          PY
+
+      - name: Upload scraped results artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gosom-${{ inputs.job_id }}
+          path: results.json
+          retention-days: 1
