@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyTeamPin } from "@/core/auth";
 import { getTokenByIndex } from "@/core/apify-pool";
+import { getGosomJobStatus } from "@/adapters/scrapers/gosom-remote";
 
 export async function GET(req: NextRequest) {
   if (!verifyTeamPin(req)) {
@@ -8,11 +9,34 @@ export async function GET(req: NextRequest) {
   }
 
   const runId = req.nextUrl.searchParams.get("runId");
+  const scraperId = req.nextUrl.searchParams.get("scraperId") || "";
+
+  if (!runId) {
+    return NextResponse.json({ error: "Missing runId" }, { status: 400 });
+  }
+
+  if (scraperId === "gosom-remote") {
+    try {
+      const info = await getGosomJobStatus(runId);
+      return NextResponse.json({
+        runId,
+        status: info.status,
+        datasetId: runId,
+        usageTotalUsd: 0,
+        statusMessage: `gosom: ${info.rawStatus}`,
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Failed to check gosom status" },
+        { status: 500 }
+      );
+    }
+  }
+
   const tokenIndex = Number(req.nextUrl.searchParams.get("t") || "0");
   const token = getTokenByIndex(tokenIndex);
-
-  if (!runId || !token) {
-    return NextResponse.json({ error: "Missing runId or Apify token" }, { status: 400 });
+  if (!token) {
+    return NextResponse.json({ error: "Missing Apify token" }, { status: 400 });
   }
 
   const res = await fetch(
