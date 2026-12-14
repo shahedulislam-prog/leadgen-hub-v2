@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LeadGen Hub v3.1 — Strawberry Cream Studio",
+  title: "LID",
   description:
     "Zero-webhook deterministic lead finder for Enterprise, Real Estate & 501(c)(3) EdTech teams",
 };
