@@ -7,11 +7,15 @@ export interface TokenStatus {
   healthy: boolean;
 }
 
+function cleanToken(value: string): string {
+  return value.trim().replace(/^["']+|["']+$/g, "").trim();
+}
+
 export function getApifyTokens(): string[] {
-  const raw = process.env.APIFY_API_TOKENS || process.env.APIFY_API_TOKEN || "";
+  const raw = cleanToken(process.env.APIFY_API_TOKENS || "") || cleanToken(process.env.APIFY_API_TOKEN || "");
   return raw
     .split(",")
-    .map((t) => t.trim())
+    .map(cleanToken)
     .filter(Boolean);
 }
 

@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LID",
+  title: "Lid",
   description:
     "Zero-webhook deterministic lead finder for Enterprise, Real Estate & 501(c)(3) EdTech teams",
 };

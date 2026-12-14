@@ -8,11 +8,12 @@ export function cleanWebsiteUrl(raw?: string): string {
   try {
     const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const u = new URL(withProto);
-    const trackingKeys = [
-      "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-      "utm_id", "gclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "ref",
-    ];
-    for (const key of trackingKeys) u.searchParams.delete(key);
+    const trackingKeys = new Set(["gclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "ref"]);
+    for (const key of Array.from(u.searchParams.keys())) {
+      if (key.toLowerCase().startsWith("utm_") || trackingKeys.has(key.toLowerCase())) {
+        u.searchParams.delete(key);
+      }
+    }
     const cleaned = u.toString();
     return cleaned.endsWith("?") ? cleaned.slice(0, -1) : cleaned;
   } catch {
@@ -67,12 +68,14 @@ const SHARED_PROFILE_HOSTS = new Set([
 
 export function normalizeDomain(url?: string): string {
   if (!url) return "";
-  const host = url
-    .toLowerCase()
-    .trim()
-    .replace(/^https?:\/\/(www\.)?/, "")
-    .split("/")[0]
-    .split("?")[0];
+  let host: string;
+  try {
+    const candidate = url.trim();
+    const withProto = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+    host = new URL(withProto).hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+  } catch {
+    return "";
+  }
 
   if (!host || SHARED_PROFILE_HOSTS.has(host)) return "";
   for (const shared of SHARED_PROFILE_HOSTS) {

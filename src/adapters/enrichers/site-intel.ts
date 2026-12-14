@@ -59,11 +59,11 @@ function extractEmails(html: string): { mailto: string[]; visible: string[] } {
   const $ = cheerio.load(html);
   const mailto = new Set<string>();
   const visible = new Set<string>();
+  $("form, script, style, noscript, svg, input, textarea, select, option, template").remove();
   $('a[href^="mailto:"]').each((_, el) => {
     const raw = ($(el).attr("href") || "").replace(/^mailto:/i, "").split("?")[0].trim().toLowerCase();
     if (isUsableEmail(raw)) mailto.add(raw);
   });
-  $("script, style, noscript, svg, input, textarea, select, option, template").remove();
   for (const m of $("body").text().match(EMAIL_REGEX) || []) {
     const clean = m.trim().toLowerCase();
     if (isUsableEmail(clean)) visible.add(clean);

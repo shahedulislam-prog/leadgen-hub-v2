@@ -4,7 +4,12 @@ import { UNVERIFIED_TAG } from "@/core/pipeline";
 
 const DISPOSABLE = new Set([
   "mailinator.com", "guerrillamail.com", "tempmail.com", "10minutemail.com", "yopmail.com",
-  "domain.com", "example.com", "example.org", "company.com", "email.com",
+  "domain.com", "yourdomain.com", "example.com", "example.org", "example.net", "company.com",
+  "yourcompany.com", "email.com", "sentry.io", "wixpress.com",
+]);
+const PLACEHOLDER_LOCAL = new Set([
+  "jsmith", "johndoe", "john.doe", "janedoe", "jane.doe", "noreply", "no-reply", "user",
+  "username", "yourname", "your.name", "email", "test", "sample", "placeholder",
 ]);
 const ROLE_PREFIX =
   /^(info|contact|hello|sales|support|admin|office|team|hi|enquiries|inquiries|inquiry|billing|hr|careers|grants|general|service|services|dispatch|scheduling|appointments|estimates|quotes|reception|frontdesk|customerservice|help|helpdesk|marketing|operations|ops|accounting|accounts|press|media|booking|bookings)@/i;
@@ -37,7 +42,12 @@ export const dnsMxEmailVerifier: EnricherPlugin = {
         if (!lead.email || lead.email === UNVERIFIED_TAG) return lead;
         const email = lead.email.trim().toLowerCase();
         const parts = email.split("@");
-        if (parts.length !== 2 || !parts[1].includes(".") || DISPOSABLE.has(parts[1])) {
+        if (
+          parts.length !== 2 ||
+          !parts[1].includes(".") ||
+          DISPOSABLE.has(parts[1]) ||
+          PLACEHOLDER_LOCAL.has(parts[0])
+        ) {
           return { ...lead, email: UNVERIFIED_TAG, verification: { ...lead.verification, email: "unverified" } };
         }
         const mxOk = await hasValidMx(parts[1]);
