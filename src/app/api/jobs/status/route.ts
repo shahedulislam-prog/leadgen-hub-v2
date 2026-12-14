@@ -21,13 +21,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         runId,
         status: info.status,
-        datasetId: runId,
+        datasetId: info.datasetId,
         usageTotalUsd: 0,
-        statusMessage: `gosom: ${info.rawStatus}`,
+        statusMessage: `GitHub Actions: ${info.rawStatus}`,
       });
     } catch (err) {
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Failed to check gosom status" },
+        { error: err instanceof Error ? err.message : "Failed to check GitHub Actions status" },
         { status: 500 }
       );
     }
