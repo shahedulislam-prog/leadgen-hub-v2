@@ -5,7 +5,7 @@
  *    - Execute as: Me | Who has access: Anyone
  * 3. Put URL in GOOGLE_APPS_SCRIPT_URL and secret in GOOGLE_APPS_SCRIPT_SECRET on Vercel.
  */
-const SECRET_TOKEN = "change-me-apps-script-secret";
+const SECRET_TOKEN = "Upskill@123";
 
 function doPost(e) {
   try {
