@@ -44,14 +44,41 @@ export function leadQualityScore(lead: LeadRecord): number {
   return score;
 }
 
+const SHARED_PROFILE_HOSTS = new Set([
+  "projects.propublica.org",
+  "propublica.org",
+  "facebook.com",
+  "m.facebook.com",
+  "instagram.com",
+  "linkedin.com",
+  "twitter.com",
+  "x.com",
+  "yelp.com",
+  "linktr.ee",
+  "sites.google.com",
+  "google.com",
+  "business.site",
+  "wixsite.com",
+  "wordpress.com",
+  "blogspot.com",
+  "squarespace.com",
+  "godaddysites.com",
+]);
+
 export function normalizeDomain(url?: string): string {
   if (!url) return "";
-  return url
+  const host = url
     .toLowerCase()
     .trim()
     .replace(/^https?:\/\/(www\.)?/, "")
     .split("/")[0]
     .split("?")[0];
+
+  if (!host || SHARED_PROFILE_HOSTS.has(host)) return "";
+  for (const shared of SHARED_PROFILE_HOSTS) {
+    if (host.endsWith(`.${shared}`)) return "";
+  }
+  return host;
 }
 
 export function deduplicateBatch(leads: LeadRecord[]): LeadRecord[] {
