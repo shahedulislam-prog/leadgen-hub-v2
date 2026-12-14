@@ -314,7 +314,7 @@ export default function LeadGenHubStudio() {
             setJobs((prev) =>
               prev.map((j) =>
                 j.jobId === job.jobId
-                  ? { ...j, costUsd: info.usageTotalUsd, summary: `Scraping listings on Apify (${info.status})...` }
+                  ? { ...j, costUsd: info.usageTotalUsd, summary: `Scraping listings (${info.statusMessage || info.status})...` }
                   : j
               )
             );
