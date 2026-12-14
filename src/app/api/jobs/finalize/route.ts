@@ -5,6 +5,7 @@ import { verifyTeamPin } from "@/core/auth";
 import { getActiveDestination, getEnabledEnrichers, getScraperById } from "@/registry";
 import { formatStrictField, runEnrichmentPipeline } from "@/core/pipeline";
 import { getTokenByIndex } from "@/core/apify-pool";
+import { fetchGosomJobResults } from "@/adapters/scrapers/gosom-remote";
 import { OutputMode } from "@/core/types";
 
 interface FinalizeBody {
@@ -18,11 +19,6 @@ interface FinalizeBody {
   maxResults?: number;
 }
 
-/**
- * Deterministic Stage 3: Downloads Apify dataset, enriches within strict time budget,
- * writes to Google Sheets, and returns exact stats + live leads preview to the browser.
- * Replaces fragile background webhooks completely!
- */
 export async function POST(req: NextRequest) {
   if (!verifyTeamPin(req)) {
     return NextResponse.json({ error: "Invalid Team PIN" }, { status: 401 });
@@ -30,29 +26,38 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as FinalizeBody;
-    const token = getTokenByIndex(Number(body.tokenIndex || 0));
     const scraper = getScraperById(body.scraperId);
 
-    if (!token || !scraper || !body.datasetId) {
-      return NextResponse.json({ error: "Missing Apify token, scraperId, or datasetId" }, { status: 400 });
+    if (!scraper || !body.datasetId) {
+      return NextResponse.json({ error: "Missing scraperId or datasetId" }, { status: 400 });
     }
 
-    const dsRes = await fetch(
-      `https://api.apify.com/v2/datasets/${encodeURIComponent(body.datasetId)}/items?token=${encodeURIComponent(token)}&clean=true`,
-      { cache: "no-store" }
-    );
-    if (!dsRes.ok) {
-      throw new Error(`Could not download Apify dataset (${dsRes.status})`);
+    let rawItems: unknown[] = [];
+
+    if (body.scraperId === "gosom-remote") {
+      rawItems = await fetchGosomJobResults(body.datasetId);
+    } else {
+      const token = getTokenByIndex(Number(body.tokenIndex || 0));
+      if (!token) {
+        return NextResponse.json({ error: "Missing Apify token" }, { status: 400 });
+      }
+      const dsRes = await fetch(
+        `https://api.apify.com/v2/datasets/${encodeURIComponent(body.datasetId)}/items?token=${encodeURIComponent(token)}&clean=true`,
+        { cache: "no-store" }
+      );
+      if (!dsRes.ok) {
+        throw new Error(`Could not download Apify dataset (${dsRes.status})`);
+      }
+      rawItems = (await dsRes.json()) as unknown[];
     }
 
-    const rawItems = (await dsRes.json()) as unknown[];
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
       return NextResponse.json({
         ok: true,
         rawCount: 0,
         leads: [],
         writeResult: { destination: "none", tabName: body.targetTab, writtenCount: 0, skippedDuplicates: 0, skippedSuppressed: 0 },
-        sheetError: "Apify returned 0 listings for this search term & location. Try a broader category or major city.",
+        sheetError: "Scraper returned 0 listings for this search term & location. Try a broader category or major city.",
       });
     }
 
