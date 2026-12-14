@@ -294,7 +294,7 @@ export default function LeadGenHubStudio() {
       for (const job of scraping) {
         try {
           const res = await fetch(
-            `/api/jobs/status?runId=${encodeURIComponent(job.jobId)}&t=${job.tokenIndex}`,
+            `/api/jobs/status?runId=${encodeURIComponent(job.jobId)}&t=${job.tokenIndex}&scraperId=${encodeURIComponent(job.scraperId)}`,
             { headers: { "x-team-pin": pin } }
           );
           if (!res.ok) continue;
