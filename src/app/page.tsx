@@ -754,66 +754,40 @@ export default function LeadGenHubStudio() {
           </div>
         )}
 
-        <section className="grid grid-cols-3 gap-3">
-          {[
-            {
-              label: "Active Sheet Tab",
-              value: activeProfile?.sheetTab || "Enterprise_1",
-              sub: `${activeProfile?.dailyQuota || 50} daily target`,
-              mono: true,
-            },
-            {
-              label: "Session Synced",
-              value: `${sessionStats.synced}`,
-              sub: `${sessionStats.found} previewed in session`,
-              mono: true,
-            },
-            {
-              label: "Enrichment Guard",
-              value: `${selectedEnrichers.length} Active`,
-              sub: "Anti-placeholder + MX verified",
-              mono: false,
-            },
-          ].map((kpi) => (
-            <div
-              key={kpi.label}
-              className="rounded-2xl border px-4 py-3 shadow-gelato transition"
-              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-            >
-              <div className="text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
-                {kpi.label}
-              </div>
-              <div
-                className={`mt-1 truncate text-base font-bold sm:text-lg tabular-nums ${
-                  kpi.mono ? "font-mono" : "font-display"
-                }`}
-                style={{ color: "var(--ink-primary)" }}
-              >
-                {kpi.value}
-              </div>
-              <div className="mt-0.5 hidden truncate text-[11px] sm:block" style={{ color: "var(--ink-secondary)" }}>
-                {kpi.sub}
-              </div>
+        <section
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 shadow-gelato"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
+        >
+          <div>
+            <div className="text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
+              Active Sheet Tab
             </div>
-          ))}
+            <div
+              className="mt-0.5 font-mono text-base font-bold tabular-nums sm:text-lg"
+              style={{ color: "var(--ink-primary)" }}
+            >
+              {activeProfile?.sheetTab || "Enterprise_1"}
+            </div>
+          </div>
+          <span
+            className="rounded-full px-3 py-1 font-mono text-[11px] font-medium tabular-nums"
+            style={{ backgroundColor: "var(--bg-subtle)", color: "var(--ink-secondary)" }}
+          >
+            {activeProfile?.dailyQuota || 50} daily target
+          </span>
         </section>
 
         <section>
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className="flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold"
-                style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" }}
-              >
-                1
-              </span>
-              <h2 className="font-display text-sm font-semibold" style={{ color: "var(--ink-primary)" }}>
-                Select Team Member
-              </h2>
-            </div>
-            <span className="font-mono text-[11px]" style={{ color: "var(--ink-muted)" }}>
-              Cross-rep deduped via Master_Seen_Log
+          <div className="mb-2.5 flex items-center gap-2">
+            <span
+              className="flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" }}
+            >
+              1
             </span>
+            <h2 className="font-display text-sm font-semibold" style={{ color: "var(--ink-primary)" }}>
+              Select Team Member
+            </h2>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -868,11 +842,6 @@ export default function LeadGenHubStudio() {
               );
             })}
           </div>
-          {activeProfile && (
-            <p className="mt-2.5 text-xs" style={{ color: "var(--ink-secondary)" }}>
-              {activeProfile.description}
-            </p>
-          )}
         </section>
 
         <form
